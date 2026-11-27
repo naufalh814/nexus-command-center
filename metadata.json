@@ -1,0 +1,6 @@
+{
+  "name": "NEXUS PC Command Center",
+  "description": "Full-stack workstation command center with real-time WebSocket telemetry, Python ML/media bridge, Gemini AI log/SQL/OCR intelligence, infrastructure control, and two-way phone-to-PC transfer.",
+  "requestFramePermissions": ["microphone", "display-capture"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

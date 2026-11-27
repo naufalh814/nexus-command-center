@@ -1,0 +1,27 @@
+appId: com.nexuspc.desktop
+productName: NEXUS PC
+directories:
+  output: ../dist-bin
+files:
+  - main.cjs
+  - preload.cjs
+  - package.json
+extraResources:
+  - from: ../dist
+    to: app-web/dist
+  - from: ../dist-bin/nexus-server.exe
+    to: bin/nexus-server.exe
+  - from: ../dist-bin/python_bridge.exe
+    to: bin/python_bridge.exe
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  artifactName: nexus-desktop-setup.exe
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
