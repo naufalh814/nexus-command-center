@@ -23,3 +23,4 @@ android/app/build/
 android/.gradle/
 __pycache__/
 *.spec.bak
+nexus-desktop-setup.exe

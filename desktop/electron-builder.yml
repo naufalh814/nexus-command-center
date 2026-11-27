@@ -13,6 +13,10 @@ extraResources:
     to: bin/nexus-server.exe
   - from: ../dist-bin/python_bridge.exe
     to: bin/python_bridge.exe
+  - from: ../dist-bin/xdotool.exe
+    to: bin/xdotool.exe
+  - from: ../dist-bin/scrot.exe
+    to: bin/scrot.exe
 win:
   target:
     - target: nsis

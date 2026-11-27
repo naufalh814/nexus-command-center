@@ -33,6 +33,13 @@ if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
 Invoke-Checked "[3/5] Compiling standalone nexus-server.exe & nexus-agent.exe via Bun..." {
     bun build --compile server.ts --outfile dist-bin/nexus-server.exe
     Copy-Item dist-bin/nexus-server.exe dist-bin/nexus-agent.exe -Force
+
+    $csc = Get-ChildItem "C:\Windows\Microsoft.NET\Framework64" -Recurse -Filter "csc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $csc) { $csc = Get-ChildItem "C:\Windows\Microsoft.NET\Framework" -Recurse -Filter "csc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 }
+    if ($csc) {
+        & $csc.FullName /target:exe /out:"dist-bin/xdotool.exe" /optimize+ /nologo "tools/shims/xdotool.cs"
+        & $csc.FullName /target:exe /out:"dist-bin/scrot.exe" /optimize+ /nologo /r:System.Drawing.dll /r:System.Windows.Forms.dll "tools/shims/scrot.cs"
+    }
 }
 
 if (Test-Path "desktop/package.json") {

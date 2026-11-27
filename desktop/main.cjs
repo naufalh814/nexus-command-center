@@ -96,8 +96,11 @@ function startBackend(port) {
   const dataDir = path.join(app.getPath('appData'), 'nexus-pc-command-center');
   fs.mkdirSync(dataDir, { recursive: true });
 
+  const binDir = path.join(process.resourcesPath || '', 'bin');
+  const localBinDir = path.resolve(__dirname, '..', 'dist-bin');
   const env = {
     ...process.env,
+    PATH: `${binDir}${path.delimiter}${localBinDir}${path.delimiter}${process.env.PATH || ''}`,
     PORT: String(port),
     NODE_ENV: 'production',
     DATA_DIR: dataDir,

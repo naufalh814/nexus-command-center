@@ -423,6 +423,32 @@ export function registerSystemRoutes(app: express.Express): void {
     res.json({ ok: true, content: row.content, created_at: row.created_at, burned: true });
   });
 
+function resolveToolBinary(toolName: string): string {
+  const isWin = process.platform === 'win32';
+  const baseName = isWin && !toolName.endsWith('.exe') ? `${toolName}.exe` : toolName;
+
+  const candidates: string[] = [];
+  const resourcesPath = (process as unknown as { resourcesPath?: string }).resourcesPath;
+  if (resourcesPath) {
+    candidates.push(path.join(resourcesPath, 'bin', baseName));
+    candidates.push(path.join(resourcesPath, baseName));
+  }
+  candidates.push(path.resolve(process.cwd(), 'dist-bin', baseName));
+  candidates.push(path.resolve(process.cwd(), 'bin', baseName));
+  candidates.push(path.resolve(process.cwd(), 'tools', 'shims', 'bin', baseName));
+  candidates.push(path.resolve(__dirname, '..', 'dist-bin', baseName));
+  candidates.push(path.resolve(__dirname, '..', 'bin', baseName));
+  candidates.push(path.resolve(__dirname, '..', '..', 'dist-bin', baseName));
+  candidates.push(path.resolve(__dirname, '..', '..', 'tools', 'shims', 'bin', baseName));
+
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      return c;
+    }
+  }
+  return toolName;
+}
+
   app.post('/api/tools/remote_key', async (req, res) => {
     const action = String(req.body?.action || '');
     const map: Record<string, string> = {
@@ -443,26 +469,118 @@ export function registerSystemRoutes(app: express.Express): void {
       res.status(400).json({ error: `Unsupported remote action: ${action}` });
       return;
     }
+
+    const xdotoolBin = resolveToolBinary('xdotool');
     try {
-      await execFileAsync('xdotool', ['key', key], { timeout: 3000 });
+      await execFileAsync(xdotoolBin, ['key', key], { timeout: 3000 });
       auditLog('remote', 'key', action);
       res.json({ ok: true, action });
+      return;
     } catch {
-      res.status(400).json({ error: 'Desktop key dispatch requires xdotool on Linux X11 or Windows host' });
+      if (process.platform === 'win32') {
+        const winKeyMap: Record<string, number> = {
+          prev: 0x25,
+          next: 0x27,
+          f5: 0x74,
+          esc: 0x1B,
+          blank: 0x42,
+          play_pause: 0xB3,
+          next_track: 0xB0,
+          prev_track: 0xB1,
+          mute: 0xAD,
+          vol_down: 0xAE,
+          vol_up: 0xAF,
+        };
+        const vk = winKeyMap[action];
+        if (vk) {
+          try {
+            const psScript = `
+              Add-Type -TypeDefinition @"
+              using System;
+              using System.Runtime.InteropServices;
+              public class WinKey {
+                [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+                [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint dwFlags, bool fInherit, uint dwDesiredAccess);
+                [DllImport("user32.dll")] public static extern bool SetThreadDesktop(IntPtr hDesktop);
+                [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr hDesktop);
+                public static void Send(byte vk) {
+                  IntPtr h = IntPtr.Zero;
+                  try { h = OpenInputDesktop(0, false, 0x01FF); if (h != IntPtr.Zero) SetThreadDesktop(h); } catch {}
+                  uint flagsDown = 0; uint flagsUp = 2;
+                  if ((vk >= 0x21 && vk <= 0x28) || (vk >= 0xAD && vk <= 0xB3)) { flagsDown |= 1; flagsUp |= 1; }
+                  keybd_event(vk, 0, flagsDown, UIntPtr.Zero);
+                  System.Threading.Thread.Sleep(50);
+                  keybd_event(vk, 0, flagsUp, UIntPtr.Zero);
+                  if (h != IntPtr.Zero) { try { CloseDesktop(h); } catch {} }
+                }
+              }
+"@
+              [WinKey]::Send(${vk})
+            `;
+            await execFileAsync('powershell', ['-NoProfile', '-NonInteractive', '-Command', psScript], { timeout: 4000 });
+            auditLog('remote', 'key', action);
+            res.json({ ok: true, action });
+            return;
+          } catch (winErr) {
+            const msg = winErr instanceof Error ? winErr.message : String(winErr);
+            res.status(500).json({ error: `Windows key dispatch error: ${msg}` });
+            return;
+          }
+        }
+      }
+      res.status(400).json({ error: 'Desktop key dispatch requires xdotool on Linux or Windows host' });
     }
   });
 
   app.get('/api/tools/screenshot', async (_req, res) => {
     const outFile = path.join(DATA_DIR, 'remote_screen.png');
+    const scrotBin = resolveToolBinary('scrot');
     try {
-      await execFileAsync('scrot', [outFile], { timeout: 5000 });
+      await execFileAsync(scrotBin, [outFile], { timeout: 5000 });
       if (fs.existsSync(outFile)) {
         res.sendFile(outFile);
         return;
       }
       res.status(500).json({ error: 'Screenshot unavailable' });
     } catch {
-      res.status(400).json({ error: 'Host screen capture requires an active display session (scrot on Linux)' });
+      if (process.platform === 'win32') {
+        try {
+          const psScript = `
+            Add-Type -TypeDefinition @"
+            using System;
+            using System.Drawing;
+            using System.Drawing.Imaging;
+            using System.Runtime.InteropServices;
+            using System.Windows.Forms;
+            public class WinScreen {
+              [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint dwFlags, bool fInherit, uint dwDesiredAccess);
+              [DllImport("user32.dll")] public static extern bool SetThreadDesktop(IntPtr hDesktop);
+              [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr hDesktop);
+              public static void Capture(string outFile) {
+                IntPtr h = IntPtr.Zero;
+                try { h = OpenInputDesktop(0, false, 0x01FF); if (h != IntPtr.Zero) SetThreadDesktop(h); } catch {}
+                Rectangle b = SystemInformation.VirtualScreen;
+                if (b.Width <= 0 || b.Height <= 0) b = Screen.PrimaryScreen.Bounds;
+                using (Bitmap bmp = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppArgb)) {
+                  using (Graphics g = Graphics.FromImage(bmp)) {
+                    g.CopyFromScreen(b.Location, Point.Empty, b.Size, CopyPixelOperation.SourceCopy);
+                  }
+                  bmp.Save(outFile, ImageFormat.Png);
+                }
+                if (h != IntPtr.Zero) { try { CloseDesktop(h); } catch {} }
+              }
+            }
+"@
+            [WinScreen]::Capture('${outFile.replace(/\\/g, '\\\\')}')
+          `;
+          await execFileAsync('powershell', ['-NoProfile', '-NonInteractive', '-Command', psScript], { timeout: 6000 });
+          if (fs.existsSync(outFile)) {
+            res.sendFile(outFile);
+            return;
+          }
+        } catch {}
+      }
+      res.status(400).json({ error: 'Host screen capture requires an active display session (scrot on Linux or Windows display)' });
     }
   });
 
