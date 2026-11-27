@@ -38,6 +38,26 @@ export function openSqlite(filePath: string, options: { readonly?: boolean } = {
     return conn;
   }
 
+  // Node.js 22+ built-in native SQLite engine (no C++ compiler/node-gyp needed)
+  try {
+    const nodeSqlite = nodeRequire('node:sqlite') as {
+      DatabaseSync: new (p: string, opts?: { readOnly?: boolean }) => {
+        exec: (sql: string) => void;
+        prepare: (sql: string) => SqliteStatement;
+        close: () => void;
+      };
+    };
+    if (nodeSqlite && nodeSqlite.DatabaseSync) {
+      const conn = new nodeSqlite.DatabaseSync(filePath, {
+        readOnly: Boolean(options.readonly),
+      });
+      if (!options.readonly) {
+        conn.exec('PRAGMA journal_mode = WAL;');
+      }
+      return conn as unknown as SqliteConnection;
+    }
+  } catch {}
+
   const BetterSqlite3 = nodeRequire('better-sqlite3') as new (
     p: string,
     opts?: { readonly?: boolean },
