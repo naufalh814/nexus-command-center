@@ -4,6 +4,7 @@ import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
   claimInitialPasscode,
@@ -427,6 +428,10 @@ function resolveToolBinary(toolName: string): string {
   const isWin = process.platform === 'win32';
   const baseName = isWin && !toolName.endsWith('.exe') ? `${toolName}.exe` : toolName;
 
+  const currentDir = typeof import.meta.dirname === 'string'
+    ? import.meta.dirname
+    : path.dirname(fileURLToPath(import.meta.url));
+
   const candidates: string[] = [];
   const resourcesPath = (process as unknown as { resourcesPath?: string }).resourcesPath;
   if (resourcesPath) {
@@ -436,10 +441,10 @@ function resolveToolBinary(toolName: string): string {
   candidates.push(path.resolve(process.cwd(), 'dist-bin', baseName));
   candidates.push(path.resolve(process.cwd(), 'bin', baseName));
   candidates.push(path.resolve(process.cwd(), 'tools', 'shims', 'bin', baseName));
-  candidates.push(path.resolve(__dirname, '..', 'dist-bin', baseName));
-  candidates.push(path.resolve(__dirname, '..', 'bin', baseName));
-  candidates.push(path.resolve(__dirname, '..', '..', 'dist-bin', baseName));
-  candidates.push(path.resolve(__dirname, '..', '..', 'tools', 'shims', 'bin', baseName));
+  candidates.push(path.resolve(currentDir, '..', 'dist-bin', baseName));
+  candidates.push(path.resolve(currentDir, '..', 'bin', baseName));
+  candidates.push(path.resolve(currentDir, '..', '..', 'dist-bin', baseName));
+  candidates.push(path.resolve(currentDir, '..', '..', 'tools', 'shims', 'bin', baseName));
 
   for (const c of candidates) {
     if (fs.existsSync(c)) {
